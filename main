@@ -1,0 +1,1600 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>一對一英文家教預約</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & Noto Sans TC -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Noto+Sans+TC:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans TC"', 'sans-serif'],
+          },
+          colors: {
+            beige: {
+              bg: '#FAF7F2',
+              card: '#FFFFFF',
+              soft: '#F4EFE6',
+              sand: '#EBE1D3',
+              sandText: '#6B5744',
+              border: '#E4DDD2',
+              mocha: '#8C7864',
+              mochaHover: '#756351',
+              text: '#4A3F35',
+              subtext: '#877B6E',
+              disabled: '#E5E2DC',
+              disabledText: '#A8A29A'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #FAF7F2;
+      color: #4A3F35;
+      font-family: 'Inter', 'Noto Sans TC', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .fade-in {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    /* 自訂極簡捲軸 */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #FAF7F2; }
+    ::-webkit-scrollbar-thumb { background: #D9CFC1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-beige-sand selection:text-beige-text">
+
+  <!-- 全域輕提示 Toast -->
+  <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 自訂確認視窗 Modal (不使用 alert / confirm) -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#4A3F35]/30 backdrop-blur-[2px] p-4">
+    <div class="bg-beige-card border border-beige-border rounded-2xl max-w-sm w-full p-6 shadow-sm fade-in">
+      <h3 id="confirm-title" class="text-base font-medium text-beige-text mb-2">確認操作</h3>
+      <p id="confirm-message" class="text-sm text-beige-subtext mb-6 leading-relaxed"></p>
+      <div class="flex justify-end gap-3">
+        <button id="confirm-cancel" type="button" class="px-4 py-2 rounded-xl border border-beige-border text-sm text-beige-subtext hover:bg-beige-soft transition">取消</button>
+        <button id="confirm-ok" type="button" class="px-4 py-2 rounded-xl bg-beige-mocha text-beige-card text-sm hover:bg-beige-mochaHover transition">確定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主容器 -->
+  <main id="app" class="w-full max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex-grow">
+    <div class="flex flex-col items-center justify-center py-24 text-beige-subtext text-sm gap-3">
+      <span class="text-lg animate-pulse">✦</span>
+      <span>正在載入預約日曆...</span>
+    </div>
+  </main>
+
+  <!-- 純淨頁尾（使用者介面絕不出現任何後台切換按鈕或提示） -->
+  <footer class="w-full max-w-4xl mx-auto px-4 sm:px-6 py-6 border-t border-beige-border/60 flex items-center justify-center text-xs text-beige-subtext/75">
+    <span>✧ 感謝您的預約與支持 ✧</span>
+  </footer>
+
+  <!-- Firebase & 主程式邏輯 -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, addDoc, deleteDoc, collection, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // =========================================================================
+    // 1. 中華民國 2026 / 2027 年國定假日資料（含節日名稱與裝飾符號）
+    // =========================================================================
+    const TW_HOLIDAYS = {
+      // 2026 年
+      '2026-01-01': '元旦',
+      '2026-02-15': '小年夜',
+      '2026-02-16': '除夕',
+      '2026-02-17': '春節',
+      '2026-02-18': '初二',
+      '2026-02-19': '初三',
+      '2026-02-20': '春節補假',
+      '2026-02-27': '和平補假',
+      '2026-02-28': '和平紀念日',
+      '2026-04-03': '兒童補假',
+      '2026-04-04': '兒童節',
+      '2026-04-05': '清明節',
+      '2026-04-06': '清明補假',
+      '2026-05-01': '勞動節',
+      '2026-06-19': '端午節',
+      '2026-09-25': '中秋節',
+      '2026-09-28': '教師節',
+      '2026-10-09': '國慶補假',
+      '2026-10-10': '國慶日',
+      '2026-10-25': '光復節',
+      '2026-10-26': '光復補假',
+      '2026-12-25': '行憲紀念日',
+      // 2027 年
+      '2027-01-01': '元旦',
+      '2027-02-05': '除夕',
+      '2027-02-06': '春節',
+      '2027-02-07': '初二',
+      '2027-02-08': '初三',
+      '2027-02-09': '春節補假',
+      '2027-02-10': '春節補假',
+      '2027-02-28': '和平紀念日',
+      '2027-03-01': '和平補假',
+      '2027-04-04': '兒童節',
+      '2027-04-05': '清明節',
+      '2027-04-06': '清明補假',
+      '2027-05-01': '勞動節',
+      '2027-06-09': '端午節',
+      '2027-09-15': '中秋節',
+      '2027-09-28': '教師節',
+      '2027-10-10': '國慶日',
+      '2027-10-11': '國慶補假',
+      '2027-10-25': '光復節',
+      '2027-12-25': '行憲紀念日'
+    };
+
+    const LUNAR_NEW_YEAR_DATES = new Set([
+      '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19',
+      '2027-02-05', '2027-02-06', '2027-02-07', '2027-02-08'
+    ]);
+
+    // 課程內容固定四項（符合規格）
+    const COURSES = [
+      '文章修改（大學入學考試、學校作業等）NT$600',
+      '口說練習：NT$400',
+      '寫作練習：NT$400',
+      '教材學習（初級／中級／高級）：NT$400'
+    ];
+
+    // 預設網站字句與設定
+    const DEFAULT_SETTINGS = {
+      siteTitle: '✦ 一對一英文家教預約 ✦',
+      siteSubtitle: '請選擇您方便的上課日期與時段',
+      formHint: '請填寫以下預約資訊，送出後將立即為您保留時段。',
+      successMessage: '✦ 已收到您的預約，期待與您在課堂相見！ ✦',
+      homeBtnText: '回首頁',
+      editorKey: 'TUTOR-2026',
+      webhookUrl: ''
+    };
+
+    // =========================================================================
+    // 2. 應用程式狀態 (State)
+    // =========================================================================
+    const today = new Date();
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    const baseYear = today.getFullYear();
+    const baseMonth = today.getMonth(); // 0 - 11
+
+    const SESSION_AUTH_KEY = 'tutor_booking_editor_authed';
+
+    const state = {
+      // routeMode: 'user' | 'editor-login' | 'editor' | 'editor-key-error'
+      routeMode: 'user',
+      userView: 'calendar', // 'calendar' | 'form' | 'success'
+      editorTab: 'schedule', // 'schedule' | 'overview' | 'copy' | 'sheets'
+      viewMonthOffset: 0, // 0 ~ 5（當月起算共 6 個月）
+      selectedDate: null, // 'YYYY-MM-DD'
+      overviewSelectedDate: null, // 'YYYY-MM-DD' | null
+      settings: { ...DEFAULT_SETTINGS },
+      schedules: {}, // { 'YYYY-MM-DD': { isOpen: boolean, slots: [{ id, time, mode: 'both'|'online' }] } }
+      bookings: [], // [{ id, date, slotId, time, name, age, email, phone, teachingMode, course, createdAt }]
+      isSubmitting: false,
+      useMemoryFallback: false
+    };
+
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'tutor-booking-app';
+
+    // =========================================================================
+    // 3. 工具函式
+    // =========================================================================
+    function generateId() {
+      return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatDateKey(year, month, day) {
+      return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+
+    function parseDateKey(dateKey) {
+      const [y, m, d] = dateKey.split('-').map(Number);
+      return new Date(y, m - 1, d);
+    }
+
+    function isPastDate(dateKey) {
+      return parseDateKey(dateKey) < todayStart;
+    }
+
+    function isWeekendOrHoliday(dateKey) {
+      if (TW_HOLIDAYS[dateKey]) return true;
+      const dow = parseDateKey(dateKey).getDay();
+      return dow === 0 || dow === 6;
+    }
+
+    function getViewingYearMonth() {
+      const d = new Date(baseYear, baseMonth + state.viewMonthOffset, 1);
+      return { year: d.getFullYear(), month: d.getMonth() };
+    }
+
+    function getBookedSlotIds(dateKey) {
+      return new Set(state.bookings.filter(b => b.date === dateKey).map(b => b.slotId));
+    }
+
+    function getAvailableSlotsForDate(dateKey) {
+      if (isPastDate(dateKey)) return [];
+      const sched = state.schedules[dateKey];
+      if (!sched || !sched.isOpen || !Array.isArray(sched.slots)) return [];
+      const bookedIds = getBookedSlotIds(dateKey);
+      return sched.slots.filter(s => !bookedIds.has(s.id));
+    }
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const bgClass = type === 'error'
+        ? 'bg-[#8A5A4A] text-white'
+        : 'bg-beige-text text-beige-bg';
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm shadow-md fade-in ${bgClass}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s ease';
+        setTimeout(() => el.remove(), 250);
+      }, 2800);
+    }
+
+    function showConfirm(title, message) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById('confirm-modal');
+        document.getElementById('confirm-title').textContent = title;
+        document.getElementById('confirm-message').textContent = message;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+
+        const okBtn = document.getElementById('confirm-ok');
+        const cancelBtn = document.getElementById('confirm-cancel');
+
+        const cleanup = (result) => {
+          modal.classList.add('hidden');
+          modal.classList.remove('flex');
+          okBtn.removeEventListener('click', onOk);
+          cancelBtn.removeEventListener('click', onCancel);
+          resolve(result);
+        };
+        const onOk = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+      });
+    }
+
+    function copyToClipboard(text, successMsg) {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast(successMsg || '已複製到剪貼簿');
+      } catch (err) {
+        showToast('複製失敗，請手動選取複製', 'error');
+      }
+      document.body.removeChild(textarea);
+    }
+
+    // =========================================================================
+    // 4. 路由與金鑰權限判斷（核心隔離邏輯）
+    // =========================================================================
+    function evaluateRouteAuth() {
+      const params = new URLSearchParams(window.location.search);
+      const hasEditorKeyParam = params.has('editor_key');
+      const hasEditorParam = params.has('editor');
+      const validKey = state.settings.editorKey || DEFAULT_SETTINGS.editorKey;
+
+      let sessionAuthed = false;
+      try {
+        sessionAuthed = sessionStorage.getItem(SESSION_AUTH_KEY) === validKey;
+      } catch (e) {}
+
+      // 方式 B：?editor_key=金鑰
+      if (hasEditorKeyParam) {
+        const providedKey = (params.get('editor_key') || '').trim();
+        if (providedKey === validKey) {
+          try { sessionStorage.setItem(SESSION_AUTH_KEY, validKey); } catch (e) {}
+          state.routeMode = 'editor';
+        } else {
+          state.routeMode = 'editor-key-error';
+        }
+        return;
+      }
+
+      // 方式 A：?editor
+      if (hasEditorParam) {
+        state.routeMode = sessionAuthed ? 'editor' : 'editor-login';
+        return;
+      }
+
+      // 預設無參數：嚴格保持為純使用者介面
+      state.routeMode = 'user';
+    }
+
+    function logoutEditor() {
+      try { sessionStorage.removeItem(SESSION_AUTH_KEY); } catch (e) {}
+      state.routeMode = 'user';
+      state.userView = 'calendar';
+      state.selectedDate = null;
+      // 清除網址列上的 ?editor 或 ?editor_key 參數
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } catch (e) {}
+      showToast('已登出編輯者後台');
+      render();
+    }
+
+    // =========================================================================
+    // 5. Firebase Firestore 即時同步與資料讀寫
+    // =========================================================================
+    async function initFirebase() {
+      try {
+        if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+          throw new Error('No Firebase config');
+        }
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+
+        // RULE 3: Auth before queries
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        currentUser = auth.currentUser;
+
+        // 先讀取一次設定以取得最新金鑰再判斷路由
+        const configRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'config');
+        const configSnap = await getDoc(configRef);
+        if (configSnap.exists()) {
+          state.settings = { ...DEFAULT_SETTINGS, ...configSnap.data() };
+        }
+        evaluateRouteAuth();
+        startFirestoreListeners();
+      } catch (err) {
+        console.warn('改用本機預覽模式:', err);
+        state.useMemoryFallback = true;
+        seedDemoSchedulesMemory();
+        evaluateRouteAuth();
+        render();
+      }
+    }
+
+    function startFirestoreListeners() {
+      if (!currentUser || !db) return;
+
+      // 1. 監聽全站設定
+      const configRef = doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'config');
+      onSnapshot(configRef, (snap) => {
+        if (snap.exists()) {
+          state.settings = { ...DEFAULT_SETTINGS, ...snap.data() };
+          document.title = state.settings.siteTitle.replace(/[✦✧⋆🎄🏮]/g, '').trim() || '一對一英文家教預約';
+        }
+        render();
+      }, (err) => console.error('Settings snapshot error:', err));
+
+      // 2. 監聽排班日曆
+      const schedCol = collection(db, 'artifacts', appId, 'public', 'data', 'schedules');
+      let seededOnce = false;
+      onSnapshot(schedCol, async (snap) => {
+        const map = {};
+        snap.forEach(d => { map[d.id] = d.data(); });
+        state.schedules = map;
+        // 首次啟動若無任何排班資料，自動建立近期幾天示範時段
+        if (snap.empty && !seededOnce) {
+          seededOnce = true;
+          await seedDemoSchedulesFirestore();
+          return;
+        }
+        render();
+      }, (err) => console.error('Schedules snapshot error:', err));
+
+      // 3. 監聽預約紀錄
+      const bookCol = collection(db, 'artifacts', appId, 'public', 'data', 'bookings');
+      onSnapshot(bookCol, (snap) => {
+        const list = [];
+        snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+        state.bookings = list;
+        render();
+      }, (err) => console.error('Bookings snapshot error:', err));
+    }
+
+    function buildDemoSchedules() {
+      const demo = {};
+      for (let offset = 1; offset <= 7; offset++) {
+        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+        const key = formatDateKey(d.getFullYear(), d.getMonth(), d.getDate());
+        const isWknd = isWeekendOrHoliday(key);
+        demo[key] = {
+          isOpen: true,
+          slots: isWknd
+            ? [
+                { id: generateId(), time: '10:00 - 11:00', mode: 'both' },
+                { id: generateId(), time: '14:00 - 15:00', mode: 'both' }
+              ]
+            : [
+                { id: generateId(), time: '19:00 - 20:00', mode: 'online' },
+                { id: generateId(), time: '20:30 - 21:30', mode: 'both' }
+              ]
+        };
+      }
+      return demo;
+    }
+
+    function seedDemoSchedulesMemory() {
+      state.schedules = buildDemoSchedules();
+    }
+
+    async function seedDemoSchedulesFirestore() {
+      const demo = buildDemoSchedules();
+      for (const [dateKey, data] of Object.entries(demo)) {
+        await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'schedules', dateKey), data);
+      }
+    }
+
+    async function saveSchedule(dateKey, scheduleData) {
+      state.schedules[dateKey] = scheduleData;
+      if (state.useMemoryFallback || !db || !currentUser) {
+        render();
+        return;
+      }
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'schedules', dateKey), scheduleData);
+    }
+
+    async function saveSettings(newSettings) {
+      state.settings = newSettings;
+      if (state.useMemoryFallback || !db || !currentUser) {
+        render();
+        return;
+      }
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'config'), newSettings);
+    }
+
+    async function createBooking(payload) {
+      const bookedIds = getBookedSlotIds(payload.date);
+      if (bookedIds.has(payload.slotId)) {
+        throw new Error('此時段剛剛已被其他人預約，請選擇其他時段。');
+      }
+
+      if (state.useMemoryFallback || !db || !currentUser) {
+        state.bookings.push({ id: generateId(), ...payload });
+        state.bookings.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+      } else {
+        await addDoc(collection(db, 'artifacts', appId, 'public', 'data', 'bookings'), payload);
+      }
+
+      // 若有設定 Google 試算表 Webhook URL，背景即時寫入
+      if (state.settings.webhookUrl && state.settings.webhookUrl.trim()) {
+        sendToGoogleSheet(state.settings.webhookUrl.trim(), payload);
+      }
+    }
+
+    async function cancelBooking(bookingId) {
+      if (state.useMemoryFallback || !db || !currentUser) {
+        state.bookings = state.bookings.filter(b => b.id !== bookingId);
+        render();
+        return;
+      }
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'bookings', bookingId));
+    }
+
+    async function sendToGoogleSheet(url, payload) {
+      try {
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+      } catch (err) {
+        console.warn('Google 試算表同步失敗:', err);
+      }
+    }
+
+    // =========================================================================
+    // 6. 主渲染入口
+    // =========================================================================
+    function render() {
+      const app = document.getElementById('app');
+
+      if (state.routeMode === 'editor-login') {
+        app.innerHTML = renderEditorLoginPage();
+        bindEditorLoginEvents();
+        return;
+      }
+
+      if (state.routeMode === 'editor-key-error') {
+        app.innerHTML = renderEditorKeyErrorPage();
+        return;
+      }
+
+      if (state.routeMode === 'editor') {
+        app.innerHTML = renderEditorApp();
+        bindEditorEvents();
+        return;
+      }
+
+      // 預設：純淨使用者介面
+      app.innerHTML = renderUserApp();
+      bindUserEvents();
+    }
+
+    // =========================================================================
+    // 7. 編輯者登入頁 & 金鑰錯誤頁
+    // =========================================================================
+    function renderEditorLoginPage() {
+      return `
+        <div class="min-h-[65vh] flex items-center justify-center fade-in">
+          <div class="bg-beige-card border border-beige-border rounded-3xl p-8 sm:p-10 max-w-sm w-full shadow-sm">
+            <div class="text-center mb-6">
+              <div class="text-xl text-beige-mocha mb-2">✦</div>
+              <h1 class="text-lg font-medium text-beige-text">編輯者身分驗證</h1>
+              <p class="text-xs text-beige-subtext mt-1">請輸入專屬金鑰以進入管理後台</p>
+            </div>
+            <form id="editor-login-form" class="space-y-4">
+              <div>
+                <input type="password" id="editor-login-key" required autocomplete="off" placeholder="請輸入編輯者金鑰"
+                  class="w-full px-4 py-3 rounded-xl bg-beige-bg border border-beige-border text-sm text-beige-text focus:outline-none focus:border-beige-mocha transition" />
+              </div>
+              <p id="editor-login-err" class="hidden text-xs text-[#8A5A4A] text-center"></p>
+              <button type="submit" class="w-full py-3 rounded-xl bg-beige-mocha text-beige-card text-sm font-medium hover:bg-beige-mochaHover transition">
+                驗證並進入後台
+              </button>
+            </form>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindEditorLoginEvents() {
+      const form = document.getElementById('editor-login-form');
+      const input = document.getElementById('editor-login-key');
+      const errEl = document.getElementById('editor-login-err');
+      if (!form) return;
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const validKey = state.settings.editorKey || DEFAULT_SETTINGS.editorKey;
+        if (input.value.trim() === validKey) {
+          try { sessionStorage.setItem(SESSION_AUTH_KEY, validKey); } catch (e) {}
+          state.routeMode = 'editor';
+          showToast('驗證成功，歡迎進入管理後台');
+          render();
+        } else {
+          errEl.textContent = '金鑰錯誤，請重新確認後再試。';
+          errEl.classList.remove('hidden');
+        }
+      });
+    }
+
+    function renderEditorKeyErrorPage() {
+      return `
+        <div class="min-h-[65vh] flex items-center justify-center fade-in">
+          <div class="bg-beige-card border border-beige-border rounded-3xl p-8 sm:p-10 max-w-sm w-full text-center shadow-sm space-y-4">
+            <div class="text-xl text-beige-sandText">✧</div>
+            <h1 class="text-lg font-medium text-beige-text">金鑰驗證失敗</h1>
+            <p class="text-xs text-beige-subtext leading-relaxed">
+              此連結所附帶的編輯者金鑰不正確或已變更，系統已阻擋進入後台。
+            </p>
+            <div class="pt-2">
+              <a href="${escapeHtml(window.location.pathname)}" class="inline-block px-6 py-2.5 rounded-xl bg-beige-mocha text-beige-card text-xs font-medium hover:bg-beige-mochaHover transition">
+                返回預約首頁
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 8. 共用月曆格線產生器
+    // =========================================================================
+    function renderCalendarGrid(year, month, mode) {
+      const firstDow = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+
+      let headerHtml = weekdays.map((w, idx) => {
+        const isWknd = idx === 0 || idx === 6;
+        return `<div class="text-center text-xs font-medium py-2 ${isWknd ? 'text-beige-sandText' : 'text-beige-subtext'}">${w}</div>`;
+      }).join('');
+
+      let cellsHtml = '';
+      for (let i = 0; i < firstDow; i++) {
+        cellsHtml += `<div class="min-h-[60px] sm:min-h-[76px]"></div>`;
+      }
+
+      const todayKey = formatDateKey(today.getFullYear(), today.getMonth(), today.getDate());
+
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dateKey = formatDateKey(year, month, day);
+        const past = isPastDate(dateKey);
+        const holidayName = TW_HOLIDAYS[dateKey] || '';
+        const isHolOrWknd = isWeekendOrHoliday(dateKey);
+        const isToday = dateKey === todayKey;
+        const isChristmas = dateKey.endsWith('-12-25');
+        const isLny = LUNAR_NEW_YEAR_DATES.has(dateKey);
+        const decor = isChristmas ? '🎄' : (isLny ? '🏮' : '');
+
+        if (mode === 'user') {
+          const avail = getAvailableSlotsForDate(dateKey);
+          const unavailable = past || avail.length === 0;
+          let style = '';
+          if (unavailable) {
+            style = 'bg-beige-disabled text-beige-disabledText border-transparent cursor-not-allowed';
+          } else if (isHolOrWknd) {
+            style = 'bg-beige-sand text-beige-sandText border-beige-border/80 hover:border-beige-mocha cursor-pointer';
+          } else {
+            style = 'bg-beige-card text-beige-text border-beige-border hover:border-beige-mocha hover:bg-beige-soft/60 cursor-pointer';
+          }
+
+          cellsHtml += `
+            <button type="button" data-date="${dateKey}" ${unavailable ? 'disabled' : ''}
+              class="user-date-cell relative min-h-[60px] sm:min-h-[76px] p-1.5 sm:p-2 rounded-2xl border flex flex-col items-center justify-between transition ${style} ${isToday ? 'ring-1 ring-beige-mocha/50' : ''}">
+              ${decor ? `<span class="absolute top-1 right-1.5 text-[10px] opacity-80">${decor}</span>` : ''}
+              <span class="text-sm sm:text-base font-medium">${day}</span>
+              <span class="text-[10px] leading-tight truncate max-w-full px-0.5 ${unavailable ? 'opacity-65' : 'opacity-85'}">
+                ${holidayName ? escapeHtml(holidayName) : (!unavailable ? `餘 ${avail.length}` : '')}
+              </span>
+            </button>
+          `;
+        } else if (mode === 'editor-schedule') {
+          const sched = state.schedules[dateKey];
+          const isOpen = sched && sched.isOpen && Array.isArray(sched.slots) && sched.slots.length > 0;
+          const isSelected = state.selectedDate === dateKey;
+          let style = '';
+          if (past) {
+            style = 'bg-beige-disabled text-beige-disabledText border-transparent opacity-70';
+          } else if (isSelected) {
+            style = 'bg-beige-mocha text-beige-card border-beige-mocha shadow-sm';
+          } else if (isHolOrWknd) {
+            style = 'bg-beige-sand text-beige-sandText border-beige-border hover:border-beige-mocha';
+          } else {
+            style = 'bg-beige-card text-beige-text border-beige-border hover:border-beige-mocha';
+          }
+
+          cellsHtml += `
+            <button type="button" data-date="${dateKey}"
+              class="ed-sched-cell relative min-h-[58px] sm:min-h-[68px] p-1.5 rounded-2xl border flex flex-col items-center justify-between transition cursor-pointer ${style}">
+              ${decor ? `<span class="absolute top-1 right-1 text-[9px] opacity-80">${decor}</span>` : ''}
+              <span class="text-sm font-medium">${day}</span>
+              <span class="text-[10px] leading-tight truncate max-w-full">
+                ${isOpen ? `開放 ${sched.slots.length}` : (holidayName || '未開放')}
+              </span>
+            </button>
+          `;
+        } else if (mode === 'editor-overview') {
+          const sched = state.schedules[dateKey];
+          const totalSlots = sched && sched.isOpen && Array.isArray(sched.slots) ? sched.slots.length : 0;
+          const bookedCount = state.bookings.filter(b => b.date === dateKey).length;
+          const isSelected = state.overviewSelectedDate === dateKey;
+          let style = '';
+          if (isSelected) {
+            style = 'bg-beige-mocha text-beige-card border-beige-mocha shadow-sm';
+          } else if (bookedCount > 0) {
+            style = 'bg-beige-sand text-beige-sandText border-beige-mocha/50 hover:border-beige-mocha';
+          } else if (past) {
+            style = 'bg-beige-disabled/70 text-beige-disabledText border-transparent';
+          } else {
+            style = 'bg-beige-card text-beige-text border-beige-border hover:border-beige-mocha';
+          }
+
+          cellsHtml += `
+            <button type="button" data-date="${dateKey}"
+              class="ed-ov-cell min-h-[58px] sm:min-h-[68px] p-1.5 rounded-2xl border flex flex-col items-center justify-between transition cursor-pointer ${style}">
+              <span class="text-sm font-medium">${day}</span>
+              <span class="text-[10px] leading-tight">
+                ${bookedCount > 0 ? `已約 ${bookedCount}/${totalSlots || bookedCount}` : (totalSlots > 0 ? `0/${totalSlots}` : (holidayName || ''))}
+              </span>
+            </button>
+          `;
+        }
+      }
+
+      return `
+        <div class="grid grid-cols-7 gap-1.5 sm:gap-2">
+          ${headerHtml}
+          ${cellsHtml}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 9. 使用者介面（2-1 首頁、2-2 / 2-3 表單與完成頁）
+    // =========================================================================
+    function renderUserApp() {
+      const s = state.settings;
+
+      // 提交成功頁：上方置中一行字 + 下方置中回首頁按鈕
+      if (state.userView === 'success') {
+        return `
+          <header class="text-center mb-10 fade-in">
+            <h1 class="text-2xl sm:text-3xl font-medium tracking-wide text-beige-text">${escapeHtml(s.siteTitle)}</h1>
+          </header>
+          <section class="min-h-[50vh] flex flex-col items-center justify-start pt-10 sm:pt-16 text-center fade-in">
+            <p class="text-base sm:text-lg font-medium text-beige-text tracking-wide mb-8 px-4">
+              ${escapeHtml(s.successMessage)}
+            </p>
+            <button id="go-home-btn" type="button"
+              class="px-8 py-3 rounded-2xl bg-beige-mocha text-beige-card text-sm font-medium hover:bg-beige-mochaHover transition shadow-sm">
+              ${escapeHtml(s.homeBtnText)}
+            </button>
+          </section>
+        `;
+      }
+
+      // 預約表單頁
+      if (state.userView === 'form' && state.selectedDate) {
+        const dateKey = state.selectedDate;
+        const holidayName = TW_HOLIDAYS[dateKey] || '';
+        const availSlots = getAvailableSlotsForDate(dateKey);
+
+        return `
+          <header class="text-center mb-8 fade-in">
+            <h1 class="text-2xl sm:text-3xl font-medium tracking-wide text-beige-text">${escapeHtml(s.siteTitle)}</h1>
+          </header>
+          <section class="bg-beige-card border border-beige-border rounded-3xl p-6 sm:p-8 shadow-sm fade-in">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-5 mb-6 border-b border-beige-border/70">
+              <button id="back-to-calendar-btn" type="button" class="text-sm text-beige-subtext hover:text-beige-text transition">
+                ← 返回日曆
+              </button>
+              <div class="text-sm font-medium text-beige-text bg-beige-bg px-4 py-1.5 rounded-full border border-beige-border">
+                ✦ ${escapeHtml(dateKey)} ${holidayName ? `(${escapeHtml(holidayName)})` : ''}
+              </div>
+            </div>
+
+            ${s.formHint ? `<p class="text-xs sm:text-sm text-beige-subtext mb-6">${escapeHtml(s.formHint)}</p>` : ''}
+
+            ${availSlots.length === 0 ? `
+              <div class="py-12 text-center space-y-4">
+                <p class="text-sm text-beige-subtext">此日期的時段已全數額滿，請返回日曆選擇其他日期。</p>
+                <button id="empty-back-btn" type="button" class="px-6 py-2.5 rounded-xl bg-beige-mocha text-beige-card text-sm">返回日曆</button>
+              </div>
+            ` : `
+              <form id="booking-form" class="space-y-6">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                  <div>
+                    <label class="block text-sm font-medium text-beige-text mb-2">名字 <span class="text-beige-sandText">*</span></label>
+                    <input type="text" name="name" required placeholder="請輸入您的姓名或稱呼"
+                      class="w-full px-4 py-3 rounded-xl bg-beige-bg/60 border border-beige-border text-sm text-beige-text placeholder:text-beige-subtext/50 focus:outline-none focus:border-beige-mocha transition" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-beige-text mb-2">年紀 <span class="text-beige-sandText">*</span></label>
+                    <input type="number" name="age" min="3" max="100" required placeholder="例如：18"
+                      class="w-full px-4 py-3 rounded-xl bg-beige-bg/60 border border-beige-border text-sm text-beige-text placeholder:text-beige-subtext/50 focus:outline-none focus:border-beige-mocha transition" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-beige-text mb-2">電子信箱 <span class="text-beige-sandText">*</span></label>
+                    <input type="email" name="email" required placeholder="example@email.com"
+                      class="w-full px-4 py-3 rounded-xl bg-beige-bg/60 border border-beige-border text-sm text-beige-text placeholder:text-beige-subtext/50 focus:outline-none focus:border-beige-mocha transition" />
+                  </div>
+                  <div>
+                    <label class="block text-sm font-medium text-beige-text mb-2">電話 <span class="text-beige-sandText">*</span></label>
+                    <input type="tel" name="phone" required placeholder="0912-345-678"
+                      class="w-full px-4 py-3 rounded-xl bg-beige-bg/60 border border-beige-border text-sm text-beige-text placeholder:text-beige-subtext/50 focus:outline-none focus:border-beige-mocha transition" />
+                  </div>
+                </div>
+
+                <!-- 上課時間（單選） -->
+                <div>
+                  <label class="block text-sm font-medium text-beige-text mb-2.5">上課時間 <span class="text-beige-sandText">*</span></label>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    ${availSlots.map((slot, idx) => `
+                      <label class="flex items-center justify-between p-3.5 rounded-xl border border-beige-border bg-beige-bg/50 cursor-pointer hover:border-beige-mocha transition">
+                        <div class="flex items-center gap-2.5">
+                          <input type="radio" name="slotId" value="${escapeHtml(slot.id)}" data-mode="${escapeHtml(slot.mode)}" data-time="${escapeHtml(slot.time)}" ${idx === 0 ? 'checked' : ''} required class="accent-[#8C7864]" />
+                          <span class="text-sm text-beige-text font-medium">${escapeHtml(slot.time)}</span>
+                        </div>
+                        <span class="text-[11px] px-2.5 py-0.5 rounded-full ${slot.mode === 'online' ? 'bg-beige-sand text-beige-sandText' : 'bg-beige-soft text-beige-subtext'}">
+                          ${slot.mode === 'online' ? '僅限線上' : '線上 / 實體'}
+                        </span>
+                      </label>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <!-- 授課方式（單選：線上 / 實體，與上課時間連動） -->
+                <div>
+                  <div class="flex items-center justify-between mb-2.5">
+                    <label class="block text-sm font-medium text-beige-text">授課方式 <span class="text-beige-sandText">*</span></label>
+                    <span id="online-only-note" class="hidden text-xs text-beige-sandText">✧ 此時段僅提供線上授課</span>
+                  </div>
+                  <div class="grid grid-cols-2 gap-3">
+                    <label class="flex items-center gap-2.5 p-3.5 rounded-xl border border-beige-border bg-beige-bg/50 cursor-pointer hover:border-beige-mocha transition">
+                      <input type="radio" id="mode-online" name="teachingMode" value="線上" checked required class="accent-[#8C7864]" />
+                      <span class="text-sm text-beige-text">線上</span>
+                    </label>
+                    <label id="mode-inperson-label" class="flex items-center gap-2.5 p-3.5 rounded-xl border border-beige-border bg-beige-bg/50 cursor-pointer hover:border-beige-mocha transition">
+                      <input type="radio" id="mode-inperson" name="teachingMode" value="實體" required class="accent-[#8C7864]" />
+                      <span class="text-sm text-beige-text">實體</span>
+                    </label>
+                  </div>
+                </div>
+
+                <!-- 課程內容（單選） -->
+                <div>
+                  <label class="block text-sm font-medium text-beige-text mb-2.5">課程內容 <span class="text-beige-sandText">*</span></label>
+                  <div class="space-y-2.5">
+                    ${COURSES.map((course, idx) => `
+                      <label class="flex items-center gap-3 p-3.5 rounded-xl border border-beige-border bg-beige-bg/50 cursor-pointer hover:border-beige-mocha transition">
+                        <input type="radio" name="course" value="${escapeHtml(course)}" ${idx === 0 ? 'checked' : ''} required class="accent-[#8C7864]" />
+                        <span class="text-sm text-beige-text">${escapeHtml(course)}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+                </div>
+
+                <!-- 右下角提交鍵 -->
+                <div class="flex justify-end pt-4 border-t border-beige-border/60">
+                  <button type="submit" id="submit-booking-btn"
+                    class="px-8 py-3 rounded-2xl bg-beige-mocha text-beige-card text-sm font-medium hover:bg-beige-mochaHover transition shadow-sm disabled:opacity-50">
+                    ${state.isSubmitting ? '提交中...' : '提交預約'}
+                  </button>
+                </div>
+              </form>
+            `}
+          </section>
+        `;
+      }
+
+      // 首頁：頁首 + 置中當前月份 + 右上角左右切換箭頭 + 置中一個月日曆
+      const { year, month } = getViewingYearMonth();
+      const monthLabel = `${year} 年 ${month + 1} 月`;
+
+      return `
+        <header class="text-center mb-8 sm:mb-10 fade-in">
+          <h1 class="text-2xl sm:text-3xl font-medium tracking-wide text-beige-text">${escapeHtml(s.siteTitle)}</h1>
+          ${s.siteSubtitle ? `<p class="text-xs sm:text-sm text-beige-subtext mt-2 tracking-wide">${escapeHtml(s.siteSubtitle)}</p>` : ''}
+        </header>
+
+        <section class="bg-beige-card border border-beige-border rounded-3xl p-5 sm:p-8 shadow-sm fade-in">
+          <!-- 月份標題置中 + 右上角左右箭頭 -->
+          <div class="relative flex flex-col sm:flex-row items-center justify-center mb-6 gap-3">
+            <h2 class="text-xl sm:text-2xl font-medium text-beige-text tracking-wide text-center">
+              ${monthLabel}
+            </h2>
+            <div class="sm:absolute sm:right-0 flex items-center gap-1.5 bg-beige-bg border border-beige-border rounded-full px-2.5 py-1">
+              <button id="prev-month-btn" type="button" ${state.viewMonthOffset <= 0 ? 'disabled' : ''}
+                class="w-7 h-7 rounded-full flex items-center justify-center text-beige-text hover:bg-beige-sand disabled:opacity-30 disabled:cursor-not-allowed transition" aria-label="上一個月">
+                &lt;
+              </button>
+              <span class="text-xs font-medium text-beige-text px-1.5 min-w-[68px] text-center">${year}/${String(month + 1).padStart(2, '0')}</span>
+              <button id="next-month-btn" type="button" ${state.viewMonthOffset >= 5 ? 'disabled' : ''}
+                class="w-7 h-7 rounded-full flex items-center justify-center text-beige-text hover:bg-beige-sand disabled:opacity-30 disabled:cursor-not-allowed transition" aria-label="下一個月">
+                &gt;
+              </button>
+            </div>
+          </div>
+
+          <!-- 一個月日曆 -->
+          ${renderCalendarGrid(year, month, 'user')}
+
+          <!-- 極簡圖例 -->
+          <div class="mt-6 pt-4 border-t border-beige-border/60 flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs text-beige-subtext">
+            <div class="flex items-center gap-1.5">
+              <span class="w-3.5 h-3.5 rounded bg-beige-card border border-beige-border inline-block"></span>
+              <span>平日可預約</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="w-3.5 h-3.5 rounded bg-beige-sand border border-beige-border/80 inline-block"></span>
+              <span>週末 / 國定假日</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="w-3.5 h-3.5 rounded bg-beige-disabled inline-block"></span>
+              <span>已額滿 / 已過期 / 未開放</span>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    function bindUserEvents() {
+      const prevBtn = document.getElementById('prev-month-btn');
+      const nextBtn = document.getElementById('next-month-btn');
+      if (prevBtn) prevBtn.addEventListener('click', () => { if (state.viewMonthOffset > 0) { state.viewMonthOffset--; render(); } });
+      if (nextBtn) nextBtn.addEventListener('click', () => { if (state.viewMonthOffset < 5) { state.viewMonthOffset++; render(); } });
+
+      document.querySelectorAll('.user-date-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (btn.disabled) return;
+          state.selectedDate = btn.dataset.date;
+          state.userView = 'form';
+          render();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      const backBtn = document.getElementById('back-to-calendar-btn');
+      const emptyBackBtn = document.getElementById('empty-back-btn');
+      const goHomeBtn = document.getElementById('go-home-btn');
+      const goCalendar = () => {
+        state.userView = 'calendar';
+        state.selectedDate = null;
+        render();
+      };
+      if (backBtn) backBtn.addEventListener('click', goCalendar);
+      if (emptyBackBtn) emptyBackBtn.addEventListener('click', goCalendar);
+      if (goHomeBtn) goHomeBtn.addEventListener('click', goCalendar);
+
+      // 表單：上課時間與授課方式連動
+      const form = document.getElementById('booking-form');
+      if (form) {
+        const updateModeConstraint = () => {
+          const checkedSlot = form.querySelector('input[name="slotId"]:checked');
+          const inPersonInput = document.getElementById('mode-inperson');
+          const inPersonLabel = document.getElementById('mode-inperson-label');
+          const onlineInput = document.getElementById('mode-online');
+          const note = document.getElementById('online-only-note');
+          if (!checkedSlot || !inPersonInput) return;
+
+          if (checkedSlot.dataset.mode === 'online') {
+            onlineInput.checked = true;
+            inPersonInput.disabled = true;
+            inPersonLabel.classList.add('opacity-45', 'cursor-not-allowed');
+            note.classList.remove('hidden');
+          } else {
+            inPersonInput.disabled = false;
+            inPersonLabel.classList.remove('opacity-45', 'cursor-not-allowed');
+            note.classList.add('hidden');
+          }
+        };
+
+        form.querySelectorAll('input[name="slotId"]').forEach(r => {
+          r.addEventListener('change', updateModeConstraint);
+        });
+        updateModeConstraint();
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (state.isSubmitting) return;
+          const fd = new FormData(form);
+          const checkedSlot = form.querySelector('input[name="slotId"]:checked');
+          if (!checkedSlot) {
+            showToast('請選擇上課時間', 'error');
+            return;
+          }
+
+          state.isSubmitting = true;
+          const submitBtn = document.getElementById('submit-booking-btn');
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '提交中...';
+          }
+
+          try {
+            await createBooking({
+              date: state.selectedDate,
+              slotId: checkedSlot.value,
+              time: checkedSlot.dataset.time,
+              name: String(fd.get('name')).trim(),
+              age: String(fd.get('age')).trim(),
+              email: String(fd.get('email')).trim(),
+              phone: String(fd.get('phone')).trim(),
+              teachingMode: String(fd.get('teachingMode')),
+              course: String(fd.get('course')),
+              createdAt: new Date().toISOString()
+            });
+            state.isSubmitting = false;
+            state.userView = 'success';
+            render();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          } catch (err) {
+            state.isSubmitting = false;
+            showToast(err.message || '預約送出失敗，請重試', 'error');
+            render();
+          }
+        });
+      }
+    }
+
+    // =========================================================================
+    // 10. 編輯者介面（4 大分頁：日曆排班 / 預約總覽 / 字句設定 / 試算表與連結）
+    // =========================================================================
+    function renderEditorApp() {
+      const tabs = [
+        { id: 'schedule', label: '日曆排班' },
+        { id: 'overview', label: '預約總覽' },
+        { id: 'copy', label: '字句設定' },
+        { id: 'sheets', label: '試算表與連結' }
+      ];
+
+      let tabContent = '';
+      if (state.editorTab === 'schedule') tabContent = renderEditorScheduleTab();
+      else if (state.editorTab === 'overview') tabContent = renderEditorOverviewTab();
+      else if (state.editorTab === 'copy') tabContent = renderEditorCopyTab();
+      else tabContent = renderEditorSheetsTab();
+
+      return `
+        <header class="mb-6 flex flex-col gap-4 fade-in">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="text-xs text-beige-subtext tracking-widest mb-1">✦ 編輯者管理後台</div>
+              <h1 class="text-xl sm:text-2xl font-medium text-beige-text">${escapeHtml(state.settings.siteTitle)}</h1>
+            </div>
+            <button id="editor-logout-btn" type="button"
+              class="px-4 py-2 rounded-xl border border-beige-border bg-beige-card text-xs font-medium text-beige-text hover:bg-beige-sand transition">
+              登出
+            </button>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5 bg-beige-card border border-beige-border p-1.5 rounded-2xl">
+            ${tabs.map(t => `
+              <button type="button" data-tab="${t.id}"
+                class="editor-tab-btn px-4 py-2 rounded-xl text-xs sm:text-sm font-medium transition ${
+                  state.editorTab === t.id
+                    ? 'bg-beige-mocha text-beige-card shadow-sm'
+                    : 'text-beige-subtext hover:text-beige-text hover:bg-beige-soft'
+                }">
+                ${t.label}
+              </button>
+            `).join('')}
+          </div>
+        </header>
+        <div class="fade-in">${tabContent}</div>
+      `;
+    }
+
+    // 分頁 1：日曆排班
+    function renderEditorScheduleTab() {
+      const { year, month } = getViewingYearMonth();
+      const selDate = state.selectedDate;
+      const sched = selDate ? (state.schedules[selDate] || { isOpen: false, slots: [] }) : null;
+
+      return `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 bg-beige-card border border-beige-border rounded-3xl p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-5">
+              <h2 class="text-base font-medium text-beige-text">${year} 年 ${month + 1} 月 排班日曆</h2>
+              <div class="flex items-center gap-1.5 bg-beige-bg border border-beige-border rounded-full px-2 py-1">
+                <button id="ed-prev-month" type="button" class="w-7 h-7 rounded-full hover:bg-beige-sand disabled:opacity-30" ${state.viewMonthOffset <= 0 ? 'disabled' : ''}>&lt;</button>
+                <span class="text-xs font-medium px-1.5">${year}/${String(month + 1).padStart(2, '0')}</span>
+                <button id="ed-next-month" type="button" class="w-7 h-7 rounded-full hover:bg-beige-sand disabled:opacity-30" ${state.viewMonthOffset >= 5 ? 'disabled' : ''}>&gt;</button>
+              </div>
+            </div>
+            ${renderCalendarGrid(year, month, 'editor-schedule')}
+          </div>
+
+          <div class="lg:col-span-5 bg-beige-card border border-beige-border rounded-3xl p-5 sm:p-6">
+            ${!selDate ? `
+              <div class="h-full flex flex-col items-center justify-center py-16 text-center text-beige-subtext text-sm gap-2">
+                <span class="text-lg">✧</span>
+                <span>請點擊左側日曆中的任一日期<br/>以設定開放狀態與可預約時段</span>
+              </div>
+            ` : `
+              <div class="space-y-5">
+                <div class="flex items-center justify-between pb-4 border-b border-beige-border">
+                  <div>
+                    <div class="text-base font-medium text-beige-text">${escapeHtml(selDate)}</div>
+                    <div class="text-xs text-beige-subtext mt-0.5">${TW_HOLIDAYS[selDate] || (isWeekendOrHoliday(selDate) ? '週末' : '平日')}</div>
+                  </div>
+                  <label class="flex items-center gap-2 cursor-pointer text-xs font-medium text-beige-text bg-beige-soft px-3 py-1.5 rounded-full">
+                    <input type="checkbox" id="toggle-day-open" ${sched.isOpen ? 'checked' : ''} class="accent-[#8C7864]" />
+                    <span>${sched.isOpen ? '開放預約' : '不開放'}</span>
+                  </label>
+                </div>
+
+                <!-- 快速套用時段範本 -->
+                <div>
+                  <div class="text-xs text-beige-subtext mb-2">快速套用時段範本：</div>
+                  <div class="flex flex-wrap gap-2">
+                    <button type="button" id="tpl-evening-btn" class="px-3 py-1.5 rounded-xl bg-beige-soft text-xs text-beige-text hover:bg-beige-sand transition">平日晚間 (僅線上)</button>
+                    <button type="button" id="tpl-fullday-btn" class="px-3 py-1.5 rounded-xl bg-beige-soft text-xs text-beige-text hover:bg-beige-sand transition">週末全天 (線上/實體)</button>
+                  </div>
+                </div>
+
+                <!-- 既有時段列表 -->
+                <div class="space-y-2">
+                  <div class="text-xs font-medium text-beige-subtext">當天可預約時段 (${(sched.slots || []).length})</div>
+                  ${(!sched.slots || sched.slots.length === 0) ? `
+                    <div class="text-xs text-beige-subtext/80 py-4 text-center bg-beige-bg/60 rounded-xl border border-dashed border-beige-border">尚未新增時段</div>
+                  ` : sched.slots.map(slot => `
+                    <div class="flex items-center justify-between p-3 rounded-xl bg-beige-bg/70 border border-beige-border/80">
+                      <div>
+                        <div class="text-sm font-medium text-beige-text">${escapeHtml(slot.time)}</div>
+                        <div class="text-[11px] text-beige-subtext">${slot.mode === 'online' ? '僅限線上' : '線上／實體皆可'}</div>
+                      </div>
+                      <button type="button" data-slot-id="${slot.id}" class="del-slot-btn text-xs text-beige-subtext hover:text-[#8A5A4A] px-2 py-1">刪除</button>
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- 新增時段 -->
+                <form id="add-slot-form" class="pt-3 border-t border-beige-border/70 space-y-2.5">
+                  <div class="text-xs font-medium text-beige-subtext">新增時段</div>
+                  <input type="text" name="time" required placeholder="例如：19:00 - 20:00"
+                    class="w-full px-3.5 py-2 rounded-xl bg-beige-bg border border-beige-border text-sm focus:outline-none focus:border-beige-mocha" />
+                  <div class="flex gap-2">
+                    <select name="mode" class="flex-1 px-3 py-2 rounded-xl bg-beige-bg border border-beige-border text-xs text-beige-text focus:outline-none">
+                      <option value="both">線上／實體皆可</option>
+                      <option value="online">僅限線上</option>
+                    </select>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-beige-mocha text-beige-card text-xs font-medium hover:bg-beige-mochaHover transition">
+                      + 新增
+                    </button>
+                  </div>
+                </form>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // 分頁 2：預約總覽
+    function renderEditorOverviewTab() {
+      const { year, month } = getViewingYearMonth();
+      const selDate = state.overviewSelectedDate;
+      const dayBookings = selDate ? state.bookings.filter(b => b.date === selDate) : [];
+      const daySched = selDate ? state.schedules[selDate] : null;
+
+      return `
+        <div class="space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <!-- 月曆視圖 -->
+            <div class="lg:col-span-6 bg-beige-card border border-beige-border rounded-3xl p-5 sm:p-6">
+              <div class="flex items-center justify-between mb-5">
+                <h2 class="text-base font-medium text-beige-text">${year} 年 ${month + 1} 月 預約狀況</h2>
+                <div class="flex items-center gap-1.5 bg-beige-bg border border-beige-border rounded-full px-2 py-1">
+                  <button id="ov-prev-month" type="button" class="w-7 h-7 rounded-full hover:bg-beige-sand disabled:opacity-30" ${state.viewMonthOffset <= 0 ? 'disabled' : ''}>&lt;</button>
+                  <span class="text-xs font-medium px-1.5">${year}/${String(month + 1).padStart(2, '0')}</span>
+                  <button id="ov-next-month" type="button" class="w-7 h-7 rounded-full hover:bg-beige-sand disabled:opacity-30" ${state.viewMonthOffset >= 5 ? 'disabled' : ''}>&gt;</button>
+                </div>
+              </div>
+              ${renderCalendarGrid(year, month, 'editor-overview')}
+              <p class="mt-4 text-xs text-beige-subtext">點擊日期即可於右側查看當日各時段狀態與學生資料</p>
+            </div>
+
+            <!-- 單日時段明細 -->
+            <div class="lg:col-span-6 bg-beige-card border border-beige-border rounded-3xl p-5 sm:p-6">
+              <div class="flex items-center justify-between pb-4 mb-4 border-b border-beige-border">
+                <h2 class="text-base font-medium text-beige-text">${selDate ? `${selDate} 時段狀態` : '當日時段明細'}</h2>
+                ${selDate ? `<span class="text-xs px-2.5 py-1 rounded-full bg-beige-soft text-beige-text">${dayBookings.length} 筆已預約</span>` : ''}
+              </div>
+
+              ${!selDate ? `
+                <div class="py-16 text-center text-sm text-beige-subtext">請點擊左側月曆任一日期查看明細</div>
+              ` : (!daySched || !daySched.isOpen || !daySched.slots || daySched.slots.length === 0) && dayBookings.length === 0 ? `
+                <div class="py-16 text-center text-sm text-beige-subtext">此日期未開放預約</div>
+              ` : `
+                <div class="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+                  ${(daySched && daySched.slots ? daySched.slots : []).map(slot => {
+                    const match = dayBookings.find(b => b.slotId === slot.id);
+                    if (match) {
+                      return `
+                        <div class="p-3.5 rounded-2xl bg-beige-bg/80 border border-beige-mocha/40 space-y-1.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 flex-wrap">
+                              <span class="text-xs font-medium text-beige-text">${escapeHtml(slot.time)}</span>
+                              <span class="text-[11px] px-2 py-0.5 rounded-full bg-beige-mocha text-beige-card">已預約</span>
+                              <span class="text-[11px] px-2 py-0.5 rounded-full bg-beige-sand text-beige-sandText">${escapeHtml(match.teachingMode)}</span>
+                            </div>
+                            <button type="button" data-booking-id="${match.id}" class="cancel-booking-btn text-xs text-beige-subtext hover:text-[#8A5A4A] underline">取消預約</button>
+                          </div>
+                          <div class="text-sm font-medium text-beige-text">${escapeHtml(match.name)} <span class="text-xs font-normal text-beige-subtext">(${escapeHtml(match.age)} 歲)</span></div>
+                          <div class="text-xs text-beige-subtext">課程：${escapeHtml(match.course)}</div>
+                          <div class="text-xs text-beige-subtext">信箱：${escapeHtml(match.email)} ｜ 電話：${escapeHtml(match.phone)}</div>
+                        </div>
+                      `;
+                    }
+                    return `
+                      <div class="p-3 rounded-2xl bg-beige-bg/40 border border-beige-border/70 flex items-center justify-between">
+                        <span class="text-xs font-medium text-beige-text">${escapeHtml(slot.time)}</span>
+                        <span class="text-[11px] px-2.5 py-0.5 rounded-full bg-beige-soft text-beige-subtext">待預約 (${slot.mode === 'online' ? '僅限線上' : '線上/實體'})</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              `}
+            </div>
+          </div>
+
+          <!-- 所有近期預約清單 -->
+          <div class="bg-beige-card border border-beige-border rounded-3xl p-5 sm:p-6">
+            <div class="flex items-center justify-between pb-4 mb-4 border-b border-beige-border">
+              <h2 class="text-base font-medium text-beige-text">所有近期預約清單</h2>
+              <span class="text-xs px-2.5 py-1 rounded-full bg-beige-soft text-beige-text">共 ${state.bookings.length} 筆</span>
+            </div>
+
+            ${state.bookings.length === 0 ? `
+              <div class="py-10 text-center text-sm text-beige-subtext">目前尚無任何預約紀錄</div>
+            ` : `
+              <div class="space-y-3">
+                ${state.bookings.map(b => `
+                  <div class="p-4 rounded-2xl bg-beige-bg/60 border border-beige-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="space-y-1">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-beige-mocha text-beige-card">${escapeHtml(b.date)}</span>
+                        <span class="text-sm font-medium text-beige-text">${escapeHtml(b.time)}</span>
+                        <span class="text-xs px-2 py-0.5 rounded-full bg-beige-sand text-beige-sandText">${escapeHtml(b.teachingMode)}</span>
+                      </div>
+                      <div class="text-sm text-beige-text font-medium">${escapeHtml(b.name)} <span class="text-xs font-normal text-beige-subtext">(${escapeHtml(b.age)} 歲)</span></div>
+                      <div class="text-xs text-beige-subtext">課程：${escapeHtml(b.course)}</div>
+                      <div class="text-xs text-beige-subtext">信箱：${escapeHtml(b.email)} ｜ 電話：${escapeHtml(b.phone)}</div>
+                    </div>
+                    <button type="button" data-booking-id="${b.id}" class="cancel-booking-btn self-start sm:self-center px-3.5 py-1.5 rounded-xl border border-beige-border text-xs text-beige-subtext hover:text-[#8A5A4A] hover:bg-beige-soft transition">
+                      取消預約
+                    </button>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    }
+
+    // 分頁 3：字句設定
+    function renderEditorCopyTab() {
+      const s = state.settings;
+      return `
+        <form id="copy-settings-form" class="bg-beige-card border border-beige-border rounded-3xl p-6 sm:p-8 space-y-5">
+          <h2 class="text-base font-medium text-beige-text pb-3 border-b border-beige-border/70">全站顯示字句設定</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <div>
+              <label class="block text-xs text-beige-subtext mb-1.5">頁首標題</label>
+              <input type="text" name="siteTitle" value="${escapeHtml(s.siteTitle)}" class="w-full px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-beige-subtext mb-1.5">頁首副標 / 裝飾說明</label>
+              <input type="text" name="siteSubtitle" value="${escapeHtml(s.siteSubtitle)}" class="w-full px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs text-beige-subtext mb-1.5">表單頂部提示</label>
+              <input type="text" name="formHint" value="${escapeHtml(s.formHint || '')}" class="w-full px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-beige-subtext mb-1.5">提交成功後置中顯示的一行字</label>
+              <input type="text" name="successMessage" value="${escapeHtml(s.successMessage)}" class="w-full px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-beige-subtext mb-1.5">回首頁按鈕文字</label>
+              <input type="text" name="homeBtnText" value="${escapeHtml(s.homeBtnText)}" class="w-full px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm" />
+            </div>
+          </div>
+          <div class="flex justify-end pt-3">
+            <button type="submit" class="px-6 py-2.5 rounded-xl bg-beige-mocha text-beige-card text-sm font-medium hover:bg-beige-mochaHover transition">
+              儲存字句設定
+            </button>
+          </div>
+        </form>
+      `;
+    }
+
+    // 分頁 4：試算表與連結
+    function renderEditorSheetsTab() {
+      const baseUrl = window.location.href.split('?')[0].split('#')[0];
+      const currentKey = state.settings.editorKey || DEFAULT_SETTINGS.editorKey;
+      const userUrl = baseUrl;
+      const editorLoginUrl = `${baseUrl}?editor`;
+      const editorDirectUrl = `${baseUrl}?editor_key=${encodeURIComponent(currentKey)}`;
+
+      const gasCode = `function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['預約時間', '上課日期', '上課時段', '姓名', '年紀', '電子信箱', '電話', '授課方式', '課程內容']);
+  }
+  sheet.appendRow([
+    data.createdAt || new Date().toISOString(),
+    data.date, data.time, data.name, data.age,
+    data.email, data.phone, data.teachingMode, data.course
+  ]);
+  return ContentService.createTextOutput(JSON.stringify({ status: 'ok' }))
+    .setMimeType(ContentService.MimeType.JSON);
+}`;
+
+      return `
+        <div class="space-y-6">
+          <!-- 專屬連結 -->
+          <div class="bg-beige-card border border-beige-border rounded-3xl p-6 space-y-4">
+            <h2 class="text-base font-medium text-beige-text">專屬身分連結</h2>
+            <div class="space-y-3">
+              <div class="p-4 rounded-2xl bg-beige-bg/70 border border-beige-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-xs font-medium text-beige-subtext mb-1">使用者專屬預約連結（純淨網址，無任何後台入口）</div>
+                  <div class="text-xs text-beige-text truncate">${escapeHtml(userUrl)}</div>
+                </div>
+                <button type="button" data-copy="${escapeHtml(userUrl)}" class="copy-link-btn shrink-0 px-4 py-2 rounded-xl bg-beige-mocha text-beige-card text-xs hover:bg-beige-mochaHover transition">複製連結</button>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-beige-bg/70 border border-beige-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-xs font-medium text-beige-subtext mb-1">編輯者登入頁連結（需輸入金鑰）</div>
+                  <div class="text-xs text-beige-text truncate">${escapeHtml(editorLoginUrl)}</div>
+                </div>
+                <button type="button" data-copy="${escapeHtml(editorLoginUrl)}" class="copy-link-btn shrink-0 px-4 py-2 rounded-xl bg-beige-mocha text-beige-card text-xs hover:bg-beige-mochaHover transition">複製連結</button>
+              </div>
+
+              <div class="p-4 rounded-2xl bg-beige-bg/70 border border-beige-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-xs font-medium text-beige-subtext mb-1">編輯者含金鑰直登連結（請妥善保管勿外流）</div>
+                  <div class="text-xs text-beige-text truncate">${escapeHtml(editorDirectUrl)}</div>
+                </div>
+                <button type="button" data-copy="${escapeHtml(editorDirectUrl)}" class="copy-link-btn shrink-0 px-4 py-2 rounded-xl bg-beige-mocha text-beige-card text-xs hover:bg-beige-mochaHover transition">複製連結</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 修改編輯者金鑰 -->
+          <div class="bg-beige-card border border-beige-border rounded-3xl p-6 space-y-4">
+            <h2 class="text-base font-medium text-beige-text">修改編輯者金鑰</h2>
+            <form id="update-key-form" class="flex flex-col sm:flex-row gap-3">
+              <input type="text" name="editorKey" required value="${escapeHtml(currentKey)}" placeholder="請輸入新金鑰"
+                class="flex-1 px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm focus:outline-none focus:border-beige-mocha" />
+              <button type="submit" class="px-6 py-2.5 rounded-xl bg-beige-mocha text-beige-card text-xs font-medium hover:bg-beige-mochaHover transition">
+                儲存新金鑰
+              </button>
+            </form>
+          </div>
+
+          <!-- Google 試算表同步 -->
+          <div class="bg-beige-card border border-beige-border rounded-3xl p-6 space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 class="text-base font-medium text-beige-text">Google 試算表即時同步</h2>
+                <p class="text-xs text-beige-subtext mt-0.5">輸入 Google Apps Script 網頁應用程式 URL，每筆預約將自動寫入試算表</p>
+              </div>
+              <button type="button" id="export-csv-btn" class="px-4 py-2 rounded-xl border border-beige-border text-xs font-medium text-beige-text hover:bg-beige-soft transition">
+                匯出 CSV 備份
+              </button>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <input type="url" id="webhook-url-input" value="${escapeHtml(state.settings.webhookUrl || '')}"
+                placeholder="https://script.google.com/macros/s/....../exec"
+                class="flex-1 px-4 py-2.5 rounded-xl bg-beige-bg border border-beige-border text-sm focus:outline-none focus:border-beige-mocha" />
+              <button type="button" id="save-webhook-btn" class="px-5 py-2.5 rounded-xl bg-beige-mocha text-beige-card text-xs font-medium hover:bg-beige-mochaHover transition">儲存網址</button>
+              <button type="button" id="test-webhook-btn" class="px-4 py-2.5 rounded-xl border border-beige-border text-xs font-medium text-beige-text hover:bg-beige-soft transition">測試連線</button>
+            </div>
+
+            <details class="rounded-2xl bg-beige-bg/60 border border-beige-border/80 p-4">
+              <summary class="text-xs font-medium text-beige-text cursor-pointer">查看並複製 Google Apps Script 程式碼</summary>
+              <div class="mt-3 space-y-2 text-xs text-beige-subtext">
+                <p>1. 開啟 Google 試算表 → 點選「擴充功能」→「Apps Script」，貼上下方程式碼並儲存。</p>
+                <p>2. 點選右上角「部署」→「新增部署作業」→ 類型選「網頁應用程式」→ 存取權限選「所有人」→ 複製產生的 URL 貼回上方欄位。</p>
+                <div class="flex justify-end">
+                  <button type="button" id="copy-gas-btn" class="px-3 py-1 rounded-lg bg-beige-soft text-beige-text hover:bg-beige-sand transition">複製程式碼</button>
+                </div>
+                <pre id="gas-code-block" class="p-3 rounded-xl bg-beige-card border border-beige-border overflow-x-auto text-[11px] text-beige-text leading-relaxed">${escapeHtml(gasCode)}</pre>
+              </div>
+            </details>
+          </div>
+        </div>
+      `;
+    }
+
+    function bindEditorEvents() {
+      const logoutBtn = document.getElementById('editor-logout-btn');
+      if (logoutBtn) logoutBtn.addEventListener('click', logoutEditor);
+
+      document.querySelectorAll('.editor-tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.editorTab = btn.dataset.tab;
+          render();
+        });
+      });
+
+      // 日曆月份切換（排班與總覽共用）
+      const bindMonthNav = (prevId, nextId) => {
+        const p = document.getElementById(prevId);
+        const n = document.getElementById(nextId);
+        if (p) p.addEventListener('click', () => { if (state.viewMonthOffset > 0) { state.viewMonthOffset--; render(); } });
+        if (n) n.addEventListener('click', () => { if (state.viewMonthOffset < 5) { state.viewMonthOffset++; render(); } });
+      };
+      bindMonthNav('ed-prev-month', 'ed-next-month');
+      bindMonthNav('ov-prev-month', 'ov-next-month');
+
+      // 分頁 1：排班事件
+      document.querySelectorAll('.ed-sched-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedDate = btn.dataset.date;
+          render();
+        });
+      });
+
+      const toggleOpen = document.getElementById('toggle-day-open');
+      if (toggleOpen && state.selectedDate) {
+        toggleOpen.addEventListener('change', async () => {
+          const cur = state.schedules[state.selectedDate] || { isOpen: false, slots: [] };
+          await saveSchedule(state.selectedDate, { ...cur, isOpen: toggleOpen.checked });
+          showToast(toggleOpen.checked ? '已設為開放預約' : '已設為不開放');
+        });
+      }
+
+      const applyTemplate = async (slots) => {
+        if (!state.selectedDate) return;
+        await saveSchedule(state.selectedDate, { isOpen: true, slots });
+        showToast('已套用時段範本');
+      };
+      const tplEvening = document.getElementById('tpl-evening-btn');
+      const tplFullday = document.getElementById('tpl-fullday-btn');
+      if (tplEvening) {
+        tplEvening.addEventListener('click', () => applyTemplate([
+          { id: generateId(), time: '19:00 - 20:00', mode: 'online' },
+          { id: generateId(), time: '20:30 - 21:30', mode: 'online' }
+        ]));
+      }
+      if (tplFullday) {
+        tplFullday.addEventListener('click', () => applyTemplate([
+          { id: generateId(), time: '10:00 - 11:00', mode: 'both' },
+          { id: generateId(), time: '14:00 - 15:00', mode: 'both' },
+          { id: generateId(), time: '16:00 - 17:00', mode: 'both' }
+        ]));
+      }
+
+      const addSlotForm = document.getElementById('add-slot-form');
+      if (addSlotForm && state.selectedDate) {
+        addSlotForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = new FormData(addSlotForm);
+          const time = String(fd.get('time')).trim();
+          const mode = String(fd.get('mode'));
+          if (!time) return;
+          const cur = state.schedules[state.selectedDate] || { isOpen: true, slots: [] };
+          const slots = [...(cur.slots || []), { id: generateId(), time, mode }];
+          await saveSchedule(state.selectedDate, { isOpen: true, slots });
+          showToast('已新增時段');
+        });
+      }
+
+      document.querySelectorAll('.del-slot-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          if (!state.selectedDate) return;
+          const cur = state.schedules[state.selectedDate];
+          if (!cur) return;
+          const slots = (cur.slots || []).filter(s => s.id !== btn.dataset.slotId);
+          await saveSchedule(state.selectedDate, { ...cur, slots });
+          showToast('已刪除時段');
+        });
+      });
+
+      // 分頁 2：預約總覽事件
+      document.querySelectorAll('.ed-ov-cell').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.overviewSelectedDate = btn.dataset.date;
+          render();
+        });
+      });
+
+      document.querySelectorAll('.cancel-booking-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const ok = await showConfirm('取消預約', '確定要取消此筆預約嗎？取消後該時段將立即重新開放預約。');
+          if (!ok) return;
+          await cancelBooking(btn.dataset.bookingId);
+          showToast('已取消預約並釋放時段');
+        });
+      });
+
+      // 分頁 3：字句設定儲存
+      const copyForm = document.getElementById('copy-settings-form');
+      if (copyForm) {
+        copyForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = new FormData(copyForm);
+          await saveSettings({
+            ...state.settings,
+            siteTitle: String(fd.get('siteTitle')).trim() || DEFAULT_SETTINGS.siteTitle,
+            siteSubtitle: String(fd.get('siteSubtitle')).trim(),
+            formHint: String(fd.get('formHint')).trim(),
+            successMessage: String(fd.get('successMessage')).trim() || DEFAULT_SETTINGS.successMessage,
+            homeBtnText: String(fd.get('homeBtnText')).trim() || DEFAULT_SETTINGS.homeBtnText
+          });
+          showToast('字句設定已儲存並同步');
+        });
+      }
+
+      // 分頁 4：試算表與連結事件
+      document.querySelectorAll('.copy-link-btn').forEach(btn => {
+        btn.addEventListener('click', () => copyToClipboard(btn.dataset.copy, '已複製連結'));
+      });
+
+      const updateKeyForm = document.getElementById('update-key-form');
+      if (updateKeyForm) {
+        updateKeyForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const newKey = String(new FormData(updateKeyForm).get('editorKey')).trim();
+          if (!newKey) return;
+          await saveSettings({ ...state.settings, editorKey: newKey });
+          try { sessionStorage.setItem(SESSION_AUTH_KEY, newKey); } catch (e) {}
+          showToast('編輯者金鑰已更新');
+          render();
+        });
+      }
+
+      const saveWebhookBtn = document.getElementById('save-webhook-btn');
+      if (saveWebhookBtn) {
+        saveWebhookBtn.addEventListener('click', async () => {
+          const url = document.getElementById('webhook-url-input').value.trim();
+          await saveSettings({ ...state.settings, webhookUrl: url });
+          showToast('Google 試算表網址已儲存');
+        });
+      }
+
+      const testWebhookBtn = document.getElementById('test-webhook-btn');
+      if (testWebhookBtn) {
+        testWebhookBtn.addEventListener('click', async () => {
+          const url = document.getElementById('webhook-url-input').value.trim();
+          if (!url) {
+            showToast('請先輸入 Google Apps Script 網址', 'error');
+            return;
+          }
+          await sendToGoogleSheet(url, {
+            createdAt: new Date().toISOString(),
+            date: formatDateKey(today.getFullYear(), today.getMonth(), today.getDate()),
+            time: '10:00 - 11:00',
+            name: '測試學生',
+            age: '20',
+            email: 'test@example.com',
+            phone: '0900-000-000',
+            teachingMode: '線上',
+            course: COURSES[0]
+          });
+          showToast('已送出測試資料，請至 Google 試算表確認');
+        });
+      }
+
+      const copyGasBtn = document.getElementById('copy-gas-btn');
+      if (copyGasBtn) {
+        copyGasBtn.addEventListener('click', () => {
+          const el = document.getElementById('gas-code-block');
+          if (el) copyToClipboard(el.textContent, '已複製 Google Apps Script 程式碼');
+        });
+      }
+
+      const exportCsvBtn = document.getElementById('export-csv-btn');
+      if (exportCsvBtn) {
+        exportCsvBtn.addEventListener('click', () => {
+          const headers = ['預約時間', '上課日期', '上課時段', '姓名', '年紀', '電子信箱', '電話', '授課方式', '課程內容'];
+          const rows = state.bookings.map(b => [
+            b.createdAt, b.date, b.time, b.name, b.age, b.email, b.phone, b.teachingMode, b.course
+          ].map(v => `"${String(v || '').replace(/"/g, '""')}"`).join(','));
+          const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+          link.download = `家教預約紀錄_${formatDateKey(today.getFullYear(), today.getMonth(), today.getDate())}.csv`;
+          link.click();
+          showToast('已匯出 CSV 備份');
+        });
+      }
+    }
+
+    // 啟動系統
+    initFirebase();
+  </script>
+</body>
+</html>
